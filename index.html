@@ -1,0 +1,142 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Kış Ejderi</title>
+<meta name="claude:search" content="Üçüncü şahıs 3D ejderha oyunu. Ejderha çağırılır, saldırı emri verilir, üzerine binip uçarak sur balistalarıyla savaşılır. Soğuk, sisli ortaçağ atmosferi.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#0b121b;color:#dce6ee;font:14px Georgia,serif;touch-action:none;user-select:none}canvas{display:block}
+#h{position:fixed;left:10px;top:calc(8px + env(safe-area-inset-top,0px));text-shadow:0 1px 3px #000}#x{position:fixed;left:50%;top:50%;margin:-9px;width:16px;height:16px;border:1px solid #fff;border-radius:50%}
+#b{position:fixed;right:8px;bottom:calc(10px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(3,64px);gap:6px}
+button{height:48px;border:1px solid #8fa6ba;background:#132030cc;color:inherit;border-radius:6px;font:13px Georgia,serif}</style></head><body>
+<div id="h"></div><div id="x"></div><div id="b"><button data-k="KeyG">Çağır</button><button data-k="KeyE">Bin / in</button><button data-k="KeyR">Saldır</button><button data-k="KeyF">Ateş</button><button data-k="Space">Yüksel</button><button data-k="ShiftLeft">Alçal</button></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),R=Math.random,UP=V(0,1,0);
+// hava perspektifi: uzak cisimler maviye kayar
+const C=T.ShaderChunk;C.fog_pars_vertex='varying float vD;';C.fog_vertex='vD=-mvPosition.z;';
+C.fog_pars_fragment='uniform vec3 fogColor;uniform float fogDensity;varying float vD;';
+C.fog_fragment='float f=1.-exp(-fogDensity*fogDensity*vD*vD);vec3 air=mix(fogColor,vec3(.12,.2,.33),smoothstep(150.,600.,vD));gl_FragColor.rgb=mix(gl_FragColor.rgb,air,f);';
+const ren=new T.WebGLRenderer({powerPreference:'high-performance'});ren.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.appendChild(ren.domElement);
+ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;
+const sc=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.3,2000);sc.fog=new T.FogExp2(0,.0036);sc.fog.color.setRGB(.25,.32,.4);
+const sunDir=V(-.5,.42,-.6).normalize();
+sc.add(new T.HemisphereLight(0x8aa6c8,0x1c1a18,.75));
+const sun=new T.DirectionalLight(0xffd9ae,2);sun.castShadow=true;
+const mobile=matchMedia('(pointer:coarse)').matches,S=mobile?2048:4096;sun.shadow.mapSize.set(S,S);
+Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:300});sun.shadow.bias=-.0003;sun.shadow.normalBias=.04;sc.add(sun,sun.target);
+const sky=new T.Mesh(new T.SphereGeometry(1200,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{s:{value:sunDir}},
+vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:`uniform vec3 s;varying vec3 d;void main(){vec3 v=normalize(d);float h=max(v.y,0.),m=max(dot(v,s),0.);
+vec3 c=mix(vec3(.25,.32,.4),vec3(.03,.07,.15),pow(h,.45)); // Rayleigh
+c+=vec3(1.,.62,.35)*(pow(m,8.)*.25+pow(m,600.)*5.)*(1.-h*.5); // Mie
+gl_FragColor=vec4(c,1.);}`}));sc.add(sky);
+// prosedürel yükseklik > albedo + normal (pul ve taş)
+function maps(scale,rep){const N=256,H=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){let h;
+if(scale){const r=y/24|0,u=((x+(r%2)*16)%32)/32-.5,v=(y%24)/24;h=Math.max(0,1-(u*u*3+v*v*.7))+R()*.08}
+else{const r=y/48|0,u=(x+r*37)%85,v=y%48;h=Math.min(1,Math.min(u,85-u,v,48-v)/6)*.7+R()*.3}H[y*N+x]=h}
+const make=fn=>{const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),d=g.createImageData(N,N);for(let i=0;i<N*N;i++){d.data.set(fn(i%N,i/N|0),i*4)}g.putImageData(d,0,0);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep,rep);t.anisotropy=8;return t};
+const at=(x,y)=>H[((y+N)%N)*N+(x+N)%N];
+return{map:make((x,y)=>{const a=120+at(x,y)*130;return[a,a,a,255]}),normalMap:make((x,y)=>{const n=V((at(x-1,y)-at(x+1,y))*2,(at(x,y+1)-at(x,y-1))*2,1).normalize();return[n.x*127+128,n.y*127+128,n.z*127+128,255]})}}
+const M=(c,o)=>new T.MeshStandardMaterial(Object.assign({color:c,roughness:.85,metalness:0},o));
+const stone=M(0x6a6c70,maps(false,3)),rock=M(0x454a50,Object.assign(maps(false,70),{vertexColors:true,flatShading:true})),skin=M(0x3b1512,Object.assign(maps(true,3),{roughness:.45,metalness:.3})),wingM=M(0x2a0d0c,{side:T.DoubleSide,roughness:.7}),horn=M(0xb5a58c);
+const solid=[];
+function mesh(g,m,p,x=0,y=0,z=0){const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;(p||sc).add(o);return o}
+const ss=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
+function hgt(x,z){const d=Math.hypot(x,z),n=Math.sin(x*.043)*Math.cos(z*.051)+.5*Math.sin(x*.13+z*.09)+.25*Math.sin(z*.31-x*.27);
+return n*5*ss(50,110,d)+ss(230,430,d)*(70+55*Math.sin(x*.018)*Math.cos(z*.023)+n*20)}
+{const g=new T.PlaneGeometry(1100,1100,220,220);g.rotateX(-Math.PI/2);const p=g.attributes.position,col=[];
+for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),y=hgt(x,z);p.setY(i,y);const snow=ss(45,80,y),ao=1-.45*(1-ss(0,12,Math.abs(z+80)))*ss(75,62,Math.abs(x)); // sur dibi AO
+col.push((.8+snow)*ao,(.82+snow)*ao,(.85+snow)*ao)}
+g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals();solid.push(mesh(g,rock))}
+function block(w,h,d,x,y,z){const g=new T.BoxGeometry(w,h,d,w*1.5|0,h*1.5|0,d),p=g.attributes.position;
+for(let i=0;i<p.count;i++){const k=Math.sin(p.getX(i)*3.1+x)*Math.sin(p.getY(i)*4.3)*.18;p.setZ(i,p.getZ(i)*(1+k/d*2))} // displacement
+g.computeVertexNormals();solid.push(mesh(g,stone,null,x,y,z))}
+block(120,16,5,0,8,-80);for(let x=-58;x<=58;x+=5)block(2.4,2.4,5,x,17,-80);
+for(const x of[-64,-22,22,64]){solid.push(mesh(new T.CylinderGeometry(7,8,28,20,8),stone,null,x,14,-80));mesh(new T.ConeGeometry(9,10,20),M(0x1b2430),null,x,33,-80)}
+for(let i=0;i<70;i++){const a=R()*6.28,d=75+R()*180,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.abs(z+80)<15)continue;const o=mesh(new T.DodecahedronGeometry(2+R()*5,1),stone,null,x,hgt(x,z),z);o.scale.y=.6+R();o.rotation.set(R(),R()*6,R());solid.push(o)}
+// balistalar
+const foes=[[-43,18.5],[0,18.5],[43,18.5],[-22,38],[22,38],[0,-1]].map((a,i)=>{const g=new T.Group();g.position.set(a[0],a[1]<0?0:a[1],i==5?-130:-80);sc.add(g);mesh(new T.BoxGeometry(2,1.5,3),M(0x6b3f1d),g,0,.7);mesh(new T.BoxGeometry(6,.4,.4),M(0x222222),g,0,1.7,1);return{g,hp:100,cd:2+R()*3}});
+// ejderha
+const drg=new T.Group();sc.add(drg);drg.visible=false;
+const ball=(r,p,x,y,z,sx=1,sy=1,sz=1,m=skin)=>{const o=mesh(new T.SphereGeometry(r,24,16),m,p,x,y,z);o.scale.set(sx,sy,sz);return o};
+ball(2,drg,0,0,0,1,.85,1.9);for(let i=0;i<6;i++)ball(1.05-i*.07,drg,0,.6+i*.45,3+i*.75);
+const head=ball(.9,drg,0,3.4,7.6,1,.8,1.5);ball(.5,drg,0,2.9,8.6,1,.4,2);
+for(const s of[-1,1]){mesh(new T.ConeGeometry(.22,1.8,8),horn,drg,s*.5,4.2,6.8).rotation.x=-1.1;ball(.14,drg,s*.6,3.6,8.4,1,1,1,M(0,{emissive:0xffa020,emissiveIntensity:4}));for(const z of[-2,1.6])mesh(new T.CylinderGeometry(.5,.22,2.4,8),skin,drg,s*1.5,-1.8,z)}
+const tail=[];for(let i=0;i<12;i++)tail.push(ball(1.1-i*.08,drg,0,0,-3.6-i*.85));
+for(let i=0;i<9;i++)mesh(new T.ConeGeometry(.2,.9,6),horn,drg,0,1.8,2.5-i*.65);
+const wings=[-1,1].map(s=>{const g=new T.Group();g.position.set(s*1.4,.9,.8);drg.add(g);const P=[[0,0,0],[4,.8,1.6],[10,.3,.6],[8,0,-2.4],[5.5,0,-1.6],[3.5,0,-3.6],[0,0,-2.5]],v=[];
+for(let i=1;i<6;i++)for(const k of[0,i,i+1])v.push(P[k][0]*s,P[k][1],P[k][2]);const q=new T.BufferGeometry();q.setAttribute('position',new T.Float32BufferAttribute(v,3));q.computeVertexNormals();mesh(q,wingM,g);
+for(const i of[1,2,3,5]){const b=V(P[i][0]*s,P[i][1],P[i][2]),o=mesh(new T.CylinderGeometry(.07,.16,b.length(),6),skin,g);o.position.copy(b).multiplyScalar(.5);o.quaternion.setFromUnitVectors(UP,b.normalize())}return g});
+// binici
+const man=new T.Group();sc.add(man);mesh(new T.CylinderGeometry(.35,.6,1.4,10),M(0x1d232b),man,0,.9);ball(.28,man,0,1.9,0,1,1,1,M(0xb98d6c));
+// parçacıklar: tek çizim çağrılı havuz
+function pool(n,blend){const g=new T.BufferGeometry(),P=new Float32Array(n*3),Col=new Float32Array(n*4),Sz=new Float32Array(n),a=[];
+g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('c',new T.BufferAttribute(Col,4));g.setAttribute('s',new T.BufferAttribute(Sz,1));
+const o=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:blend,vertexShader:'attribute vec4 c;attribute float s;varying vec4 k;void main(){k=c;vec4 m=modelViewMatrix*vec4(position,1.);gl_PointSize=min(s*600./-m.z,200.);gl_Position=projectionMatrix*m;}',fragmentShader:'varying vec4 k;void main(){float a=smoothstep(.5,0.,length(gl_PointCoord-.5));gl_FragColor=vec4(k.rgb,k.a*a);}'}));o.frustumCulled=false;sc.add(o);let n0=0;
+return{add(p,v,life,size,col,grow=1,grav=0){a[n0++%n]={p:p.clone(),v,t:0,life,size,col,grow,grav}},
+step(dt){for(let i=0;i<n;i++){const q=a[i];if(!q||(q.t+=dt)>q.life){Sz[i]=0;continue}q.v.y-=q.grav*dt;q.p.addScaledVector(q.v,dt);const k=q.t/q.life;q.p.toArray(P,i*3);Sz[i]=q.size*(1+k*q.grow);Col.set([q.col[0],q.col[1]*(1-k*.6),q.col[2],1-k],i*4)}for(const k in g.attributes)g.attributes[k].needsUpdate=true}}}
+const glow=pool(1800,T.AdditiveBlending),haze=pool(700,T.NormalBlending);
+const jit=s=>V(R()-.5,R()-.5,R()-.5).multiplyScalar(s);
+function breathe(target){const m=head.localToWorld(V(0,-.5,1.2)),d=target.clone().sub(m).normalize();
+for(let i=0;i<10;i++)glow.add(m,d.clone().multiplyScalar(35+R()*20).add(jit(9)),.5+R()*.6,.7,[3,1.2,.25],4);
+glow.add(m,d.clone().multiplyScalar(25).add(jit(18)),1.5,.2,[4,1.6,.3],0,8);
+if(R()<.4)haze.add(m.clone().addScaledVector(d,18),jit(4).add(V(0,4,0)),2.2,2,[.04,.04,.045],3);
+for(const f of foes){const to=f.g.position.clone().sub(m),l=to.length();if(f.hp>0&&l<55&&to.normalize().dot(d)>.94)f.hp-=1}}
+// kontroller
+const key={};let yaw=0,pit=-.12,mode='yok',t=0,path,aim=V(),hp=100,msg='';
+const ray=new T.Raycaster();
+function aimPoint(){ray.setFromCamera({x:0,y:0},cam);const h=ray.intersectObjects(solid.concat(foes.map(f=>f.g)),true)[0];return h?h.point:ray.ray.at(90,V())}
+const curve=a=>new T.CatmullRomCurve3(a,false,'centripetal');
+function summon(){const p=man.position,side=V(Math.cos(yaw),0,-Math.sin(yaw)),l=p.clone().addScaledVector(side,9);l.y=hgt(l.x,l.z)+3;
+path={c:curve([l.clone().add(V(-90,80,100)),l.clone().add(V(-20,45,45)),l.clone().add(V(20,20,5)),l.clone().add(V(6,7,-12)),l]),d:6};mode='geliyor';t=0;drg.visible=true;msg='Ejderha geliyor'}
+function press(k){if(k=='KeyG'&&(mode=='yok'||mode=='bekliyor'))summon();
+if(k=='KeyE'){if(mode=='bekliyor'&&man.position.distanceTo(drg.position)<13){mode='binili';drg.position.y+=5}else if(mode=='binili'){const p=drg.position;if(p.y-hgt(p.x,p.z)<10){mode='bekliyor';man.position.set(p.x+5,0,p.z);p.y=hgt(p.x,p.z)+3}else msg='İnmek için alçal'}}
+if(k=='KeyR'&&mode=='bekliyor'){aim=aimPoint().clone();const s=drg.position.clone(),d=aim.clone().sub(s).setY(0).normalize();
+path={c:curve([s,s.clone().addScaledVector(d,-10).add(V(0,30,0)),aim.clone().addScaledVector(d,-32).add(V(0,24,0)),aim.clone().addScaledVector(d,-14).add(V(0,13,0)),aim.clone().add(V(0,35,0)),s.clone().add(V(0,20,0)),s]),d:9};mode='saldırıyor';t=0;msg='Saldırı emri verildi'}}
+onkeydown=e=>{if(!e.repeat)press(e.code);key[e.code]=1;if(e.code=='Space')e.preventDefault()};onkeyup=e=>key[e.code]=0;
+document.querySelectorAll('button').forEach(b=>{const k=b.dataset.k;b.onpointerdown=e=>{e.preventDefault();press(k);key[k]=1};b.onpointerup=b.onpointercancel=b.onpointerleave=()=>key[k]=0});
+const ptr={};let mx=0,mz=0;const el=ren.domElement;
+el.onpointerdown=e=>{ptr[e.pointerId]={x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,mv:e.pointerType=='touch'&&e.clientX<innerWidth*.4};el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{const p=ptr[e.pointerId];if(!p)return;if(p.mv){mx=T.MathUtils.clamp((e.clientX-p.x0)/50,-1,1);mz=T.MathUtils.clamp((p.y0-e.clientY)/50,-1,1)}else{yaw-=(e.clientX-p.x)*.005;pit=T.MathUtils.clamp(pit-(e.clientY-p.y)*.004,-1.1,.8)}p.x=e.clientX;p.y=e.clientY};
+el.onpointerup=el.onpointercancel=e=>{if(ptr[e.pointerId]&&ptr[e.pointerId].mv)mx=mz=0;delete ptr[e.pointerId]};
+// post: bloom + ACES + soğuk color grading
+const comp=new T.EffectComposer(ren,new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType}));comp.addPass(new T.RenderPass(sc,cam));
+const bloom=new T.UnrealBloomPass(new T.Vector2(512,512),.8,.5,.85);comp.addPass(bloom);
+comp.addPass(new T.ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:`uniform sampler2D tDiffuse;varying vec2 u;void main(){vec3 c=texture2D(tDiffuse,u).rgb*1.15;
+c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);c=pow(c,vec3(1./2.2));
+float l=dot(c,vec3(.21,.72,.07));float warm=smoothstep(.1,.35,c.r-c.b);
+c=mix(vec3(l),c,mix(.7,1.15,warm)); // ateş dışındakiler solgun
+c+=vec3(-.02,0.,.035)*(1.-l)+vec3(.03,.01,-.02)*l; // soğuk gölge, sıcak ışık
+c=(c-.5)*1.08+.5;c*=1.-.45*pow(length(u-.5),2.);gl_FragColor=vec4(c,1.);}`}));
+function size(){ren.setSize(innerWidth,innerHeight);comp.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}onresize=size;size();
+man.position.set(0,0,10);const clk=new T.Clock(),bolts=[];
+function loop(){requestAnimationFrame(loop);const dt=Math.min(clk.getDelta(),.05),now=clk.elapsedTime;
+const ix=(key.KeyD?1:0)-(key.KeyA?1:0)+mx,iz=(key.KeyW?1:0)-(key.KeyS?1:0)+mz,fw=V(-Math.sin(yaw),0,-Math.cos(yaw)),rt=V(-fw.z,0,fw.x);
+if(mode=='binili'){const d=V(fw.x*Math.cos(pit),Math.sin(pit),fw.z*Math.cos(pit)),p=drg.position,v=16+iz*14;
+p.addScaledVector(d,v*dt).addScaledVector(rt,ix*14*dt);p.y+=((key.Space?1:0)-(key.ShiftLeft?1:0))*16*dt;p.y=Math.min(150,Math.max(p.y,hgt(p.x,p.z)+3));p.x=T.MathUtils.clamp(p.x,-260,260);p.z=T.MathUtils.clamp(p.z,-260,260);
+drg.lookAt(p.clone().add(d));drg.rotateZ(ix*.35);if(key.KeyF){drg.updateMatrixWorld();breathe(aimPoint())}man.position.copy(drg.localToWorld(V(0,.9,1.4)));man.quaternion.copy(drg.quaternion)}
+else{man.quaternion.setFromAxisAngle(UP,yaw+Math.PI);const p=man.position;p.addScaledVector(fw,iz*9*dt).addScaledVector(rt,ix*9*dt);p.y=hgt(p.x,p.z)}
+if(path&&(mode=='geliyor'||mode=='saldırıyor')){t+=dt/path.d;const k=Math.min(t,1),e=mode=='geliyor'?1-(1-k)*(1-k):k;drg.position.copy(path.c.getPointAt(e));
+drg.lookAt(k<.98?drg.position.clone().add(path.c.getTangentAt(e)):drg.position.clone().add(V(-Math.sin(yaw),0,-Math.cos(yaw))));
+if(mode=='saldırıyor'&&k>.3&&k<.6){drg.updateMatrixWorld();breathe(aim)}if(k==1){mode='bekliyor';msg='E ile bin, nişan alıp R ile saldırt'}}
+const fly=mode!='bekliyor'&&mode!='yok',flap=Math.sin(now*(fly?5:1.5))*(fly?.65:.12);wings[0].rotation.z=-flap;wings[1].rotation.z=flap;
+tail.forEach((s,i)=>{s.position.x=Math.sin(now*2-i*.5)*i*.12;s.position.y=-i*.1});
+const gy=hgt(drg.position.x,drg.position.z);if(drg.visible&&fly&&drg.position.y-gy<14&&Math.cos(now*5)<0)for(let i=0;i<5;i++){const a=R()*6.28;haze.add(V(drg.position.x+Math.cos(a)*4,gy+.5,drg.position.z+Math.sin(a)*4),V(Math.cos(a)*9,1.5,Math.sin(a)*9),1.3,1.5,[.22,.21,.2],2)}
+const me=mode=='binili'?drg.position:man.position;
+for(const f of foes){if(f.hp<=0){if(R()<.3){glow.add(f.g.position,jit(3).add(V(0,4,0)),1,1,[2.5,.8,.15],2);haze.add(f.g.position,jit(2).add(V(0,6,0)),3,2,[.05,.05,.06],4)}continue}
+f.g.lookAt(me.x,f.g.position.y,me.z);if((f.cd-=dt)<0&&f.g.position.distanceTo(me)<110){f.cd=3+R()*2;const m=mesh(new T.CylinderGeometry(.12,.12,3,5),horn);m.position.copy(f.g.position).y+=2;const v=me.clone().sub(m.position).normalize();m.quaternion.setFromUnitVectors(UP,v);bolts.push({m,v:v.multiplyScalar(45),t:4})}}
+for(let i=bolts.length;i--;){const b=bolts[i];b.m.position.addScaledVector(b.v,dt);const hit=b.m.position.distanceTo(me)<(mode=='binili'?3:1.5);if(hit)hp-=10;if(hit||(b.t-=dt)<0){sc.remove(b.m);b.m.geometry.dispose();bolts.splice(i,1)}}
+if(hp<=0){hp=100;mode='yok';drg.visible=false;man.position.set(0,0,10);msg='Düştün. G ile yeniden çağır'}
+if(R()<.5)glow.add(me.clone().add(jit(40)),V(1,.6,0),4,.06,[2,.7,.2]);
+glow.step(dt);haze.step(dt);
+const back=mode=='binili'?22:8,look=me.clone().add(V(0,mode=='binili'?6:2.5,0)),cd=V(-Math.sin(yaw)*Math.cos(pit),Math.sin(pit),-Math.cos(yaw)*Math.cos(pit));
+cam.position.copy(look).addScaledVector(cd,-back).addScaledVector(rt,1.5);cam.position.y=Math.max(cam.position.y,hgt(cam.position.x,cam.position.z)+1);cam.lookAt(cam.position.clone().add(cd));
+sun.target.position.copy(me);sun.position.copy(me).addScaledVector(sunDir,120);sky.position.copy(cam.position);
+const left=foes.filter(f=>f.hp>0).length;document.getElementById('h').innerHTML=`Can ${hp} · Balista ${left}<br>${left?msg||'G ile ejderhanı çağır':'Kale düştü, zafer senin'}<br><small>WASD, sürükle: bak · G E R F · Boşluk/Shift</small>`;
+comp.render()}
+loop();
+</script></body></html>
